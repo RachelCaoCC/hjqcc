@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI 数据分析师</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <aside class="intro-panel">
+        <div class="brand">AI数据分析师</div>
+        <p class="intro-copy">围绕销售预测、库存盘点、排产决策、订单执行与SO运维，实现数据复盘与验证，用AI看板帮助前后端与跨部门协同决策。</p>
+        <section>
+          <h2>产品特点介绍</h2>
+          <article>
+            <h3>数据分析agent</h3>
+            <p>快速识别关键指标，辅助业务判断与分析。</p>
+          </article>
+          <article>
+            <h3>安全</h3>
+            <p>聚焦数据使用安全，减少敏感信息外流风险。</p>
+          </article>
+          <article>
+            <h3>本地处理</h3>
+            <p>本地完成解析与处理，响应更快也更稳妥。</p>
+          </article>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <header class="workspace-header">
+          <h1>C硬海外AI数据分析师 - 营销数据分析好帮手</h1>
+          <button class="icon-button" id="settingsButton" aria-label="打开模型设置" title="模型设置">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm8-3.2a7.6 7.6 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a8 8 0 0 0-1.8-1L15.4 3h-3.9l-.4 2.2a8 8 0 0 0-1.8 1l-2.4-1-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.4-1a8 8 0 0 0 1.8 1l.4 2.2h3.9l.4-2.2a8 8 0 0 0 1.8-1l2.4 1 2-3.4-2-1.5c.1-.3.1-.7.1-1Z" /></svg>
+          </button>
+        </header>
+
+        <div class="conversation" id="conversation" aria-live="polite">
+          <div class="welcome-message">
+            <span class="sparkle">✦</span>
+            <div><strong>您好，我是 AI 数据分析师</strong><p>您可以输入问题，或上传 Excel 文件，我将协助完成数据分析与排产决策。</p></div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="drop-hint" id="dropHint">松开即可添加 Excel 文件</div>
+          <div class="file-chip" id="fileChip" hidden><span class="file-icon">▣</span><span id="fileName"></span><button id="removeFile" aria-label="移除文件">×</button></div>
+          <div class="composer" id="dropZone">
+            <label class="attach-button" for="fileInput" title="上传 Excel 文件">
+              <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.8 6.2-6.1 6.1a2.8 2.8 0 1 0 4 4l6.7-6.7a4.6 4.6 0 1 0-6.5-6.5l-7 7a6.4 6.4 0 0 0 9.1 9.1l5.3-5.3" /></svg>
+            </label>
+            <textarea id="messageInput" rows="1" placeholder="输入您的问题，或直接上传销售预测/排产表生成报表"></textarea>
+            <button class="send-button" id="sendButton" aria-label="发送消息">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5 20 12 5 19.5l2.1-6.2L15 12 7.1 10.7 5 4.5Z" /></svg>
+            </button>
+          </div>
+          <p class="composer-note">支持 .xlsx、.xls、.csv 文件，请勿上传包含敏感个人信息的数据。</p>
+        </div>
+      </section>
+    </main>
+
+    <div class="modal-backdrop" id="settingsModal" hidden>
+      <section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+        <div class="modal-header"><div><span class="eyebrow">MODEL CONFIGURATION</span><h2 id="settingsTitle">模型设置</h2></div><button class="close-button" id="closeSettings" aria-label="关闭">×</button></div>
+        <form id="settingsForm">
+          <label>模型服务商<select id="provider"><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option><option value="qwen">通义千问</option><option value="custom">自定义接口</option></select></label>
+          <label>模型名称<input id="modelName" placeholder="例如：gpt-4o-mini" /></label>
+          <label>App Key / Token<input id="apiToken" type="password" placeholder="输入您的 API Key 或 Token" autocomplete="off" /></label>
+          <label>接口地址（可选）<input id="baseUrl" type="url" placeholder="https://api.example.com/v1" /></label>
+          <p class="security-note">您的配置仅保存在当前浏览器中，不会显示在对话内容里。</p>
+          <div class="modal-actions"><button type="button" class="secondary-button" id="cancelSettings">取消</button><button type="submit" class="primary-button">保存配置</button></div>
+        </form>
+      </section>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <script src="script.js"></script>
+  </body>
+</html>
