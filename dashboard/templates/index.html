@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>月度经营业绩达成看板</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body>
+    <main class="page-shell">
+      <section class="hero" aria-labelledby="pageTitle">
+        <div class="hero-heading"><span class="eyebrow">MONTHLY PERFORMANCE ANALYSIS</span><h1 id="pageTitle">月度经营业绩达成看板</h1><p>导入预算、预测、SI、SO 四份 Excel，快速核对指标与区域表现，输出月度达成、预测偏差和 SI/SO 差异。</p></div>
+        <div class="upload-grid" id="uploadGrid">
+          <article class="upload-card" data-source="budget"><div><span class="source-tag">01</span><h2>预算文件</h2><p>全年/月度目标与预算数据</p></div><label class="file-button">选择预算<input id="budget" type="file" accept=".xlsx,.xls,.csv" /></label><span class="file-name">尚未选择文件</span></article>
+          <article class="upload-card" data-source="forecast"><div><span class="source-tag">02</span><h2>预测文件</h2><p>最新销售预测或滚动预测</p></div><label class="file-button">选择预测<input id="forecast" type="file" accept=".xlsx,.xls,.csv" /></label><span class="file-name">尚未选择文件</span></article>
+          <article class="upload-card" data-source="si"><div><span class="source-tag">03</span><h2>SI 文件</h2><p>各渠道 Sell-in 实际数据</p></div><label class="file-button">选择 SI<input id="si" type="file" accept=".xlsx,.xls,.csv" /></label><span class="file-name">尚未选择文件</span></article>
+          <article class="upload-card" data-source="so"><div><span class="source-tag">04</span><h2>SO 文件</h2><p>各区域 Sell-out 实际数据</p></div><label class="file-button">选择 SO<input id="so" type="file" accept=".xlsx,.xls,.csv" /></label><span class="file-name">尚未选择文件</span></article>
+        </div>
+        <div class="hero-footer"><span id="uploadStatus">上传任意一份数据文件即可生成分析</span><button id="analyseButton" class="analyse-button"><span>生成经营分析</span><span aria-hidden="true">→</span></button></div>
+      </section>
+
+      <section class="kpi-grid" id="kpiGrid" aria-label="核心指标"><article class="kpi-card"><p>预算</p><strong id="budgetValue">—</strong><span>目标金额</span></article><article class="kpi-card"><p>预测</p><strong id="forecastValue">—</strong><span id="forecastRate">预测 / 预算 —</span></article><article class="kpi-card"><p>实际 SI</p><strong id="siValue">—</strong><span id="siRate">预算达成 —</span></article><article class="kpi-card accent-card"><p>实际 SO</p><strong id="soValue">—</strong><span id="soRate">预算达成 —</span></article></section>
+
+      <section class="panel insight-panel" aria-labelledby="insightTitle"><div class="panel-header"><div><span class="eyebrow dark">KEY FINDINGS</span><h2 id="insightTitle">经营洞察</h2></div><span class="panel-meta" id="sourceMeta">等待数据分析</span></div><div class="insight-grid" id="insightGrid"><p class="empty-copy">上传任意业务数据后，这里将自动识别可用的经营表现。</p></div></section>
+
+      <section class="panel table-panel" aria-labelledby="tableTitle"><div class="panel-header"><div><span class="eyebrow dark">REGIONAL PERFORMANCE</span><h2 id="tableTitle">区域达成</h2></div><div class="table-tools"><span class="panel-meta" id="rowCount">0 条数据</span><button class="export-button" id="exportButton" disabled>导出 CSV</button></div></div><div class="table-scroll"><table><thead><tr><th>渠道</th><th>区域</th><th>预算</th><th>预测</th><th>实际 SI</th><th>实际 SO</th><th>预测/预算</th><th>SI 达成率</th><th>SO 达成率</th><th>SO-预测</th><th>SI-SO</th></tr></thead><tbody id="dataBody"><tr class="placeholder"><td colspan="11">尚未生成分析结果</td></tr></tbody></table></div></section>
+
+      <footer>数据仅用于本次浏览器会话分析，请确认上传内容符合内部数据规范。</footer>
+    </main>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+  </body>
+</html>
