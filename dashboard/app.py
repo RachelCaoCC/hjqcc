@@ -7,6 +7,7 @@ import pandas as pd
 from flask import Flask, jsonify, render_template, request
 
 from si_parser import parse_si_workbook
+from so_parser import parse_so_workbook
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
@@ -128,6 +129,14 @@ def analyse(files: dict) -> dict:
             ])
             normalized = frame.groupby(["渠道", "区域"], as_index=False)["SI"].sum()
             metadata = {"sheets": 1, "sheet": parsed["sheet"], "rows": parsed["recordCount"], "year": parsed["year"]}
+        elif source == "so":
+            parsed = parse_so_workbook(files[source])
+            frame = pd.DataFrame([
+                {"渠道": record["channel"], "区域": record["region"], "SO": record["annualTotal"]}
+                for record in parsed["records"]
+            ])
+            normalized = frame.groupby(["渠道", "区域"], as_index=False)["SO"].sum()
+            metadata = {"sheets": 1, "sheet": parsed["sheet"], "rows": parsed["recordCount"], "year": parsed["year"]}
         else:
             frame, metadata = read_dataframe(files[source])
             normalized = normalize_frame(frame, config["metric"])
@@ -233,9 +242,28 @@ def si_preview():
         return api_error("SI 文件解析失败，请检查 SI Sheet 与表头结构", 500)
 
 
+@app.post("/api/so-preview")
+def so_preview():
+    """返回最后一个 SO 日报 Sheet 的月度与产品明细 JSON。"""
+    uploaded_file = request.files.get("file")
+    if not uploaded_file or not uploaded_file.filename:
+        return api_error("请在 file 字段上传 SO 文件")
+    if not allowed_file(uploaded_file.filename):
+        return api_error("仅支持 .xlsx、.xls、.csv 文件")
+    try:
+        return jsonify({"status": "success", "data": parse_so_workbook(uploaded_file)})
+    except ValueError as error:
+        return api_error(str(error))
+    except Exception:
+        app.logger.exception("解析 SO 文件失败")
+        return api_error("SO 文件解析失败，请检查最后一个日报 Sheet 的公式与表头结构", 500)
+
+
 @app.errorhandler(413)
 def file_too_large(_error):
     return api_error("上传文件总大小不能超过 50MB", 413)
+
+
 
 
 if __name__ == "__main__":

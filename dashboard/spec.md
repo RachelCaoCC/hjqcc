@@ -86,7 +86,17 @@
 
 `monthly` 适合图表与月度卡片；`records` 适合明细表、筛选与透视。
 
-## 6. HTTP 接口
+## 6. SO 特殊解析
+
+SO 文件使用工作簿的**最后一个日报 Sheet**。当前样本最后一个 Sheet 为 `0406`，第 3 行 `A:U` 的“分区域情况”为最终明细：A-D 是国家/区域、通路、产品大类、产品型号；E:P 是 1 至 12 月；T 是当日 SO。
+
+- 仅解析有完整 A-D 维度的明细行；“小计”“总计”和第 77 行后的“分产品情况”属于汇总内容，必须排除以避免重复统计。
+- 月度单元格常为公式，例如 `=Z4-AN4-BA4`；解析器需要复现其加减计算，不能依赖 Excel 公式缓存。
+- 右侧引用区还可能使用 `SUMIF`、`SUMIFS`；解析器支持固定文本、当前行单元格和整列隐式当前行条件。
+- 返回格式与 SI 对齐，额外包含每条记录及整体的 `dailyTotal`。
+- 解析实现集中于 `so_parser.py` 的 `parse_so_workbook(uploaded_file)`；详细接口见 [SO_PARSER_API.md](SO_PARSER_API.md)。
+
+## 7. HTTP 接口
 
 ### `GET /`
 
@@ -128,7 +138,11 @@
 
 接收单个字段 `file`，返回原始 SI 文件的月度与产品明细 JSON。完整定义见 [SI_PARSER_API.md](SI_PARSER_API.md)。
 
-## 7. 前端约定
+### `POST /api/so-preview`
+
+接收单个字段 `file`，读取最后一个日报 Sheet 并返回 SO 月度与产品明细 JSON。完整定义见 [SO_PARSER_API.md](SO_PARSER_API.md)。
+
+## 8. 前端约定
 
 - 页面布局：上传工作台、四张 KPI 卡、经营洞察、区域达成表、CSV 导出。
 - 数据不存在时统一显示 `—`。
@@ -136,19 +150,22 @@
 - 仅在存在明细时启用“导出 CSV”。
 - 页面不应保存上传文件；分析仅在当前请求的内存中完成。
 
-## 8. 文件职责
+## 9. 文件职责
 
 | 文件 | 职责 |
 | --- | --- |
 | `app.py` | Flask 路由、上传校验、常规聚合和错误处理 |
 | `si_parser.py` | SI 宽表的独立解析与容错 |
+| `so_parser.py` | SO 最后一个日报 Sheet 的公式复算与解析 |
 | `templates/index.html` | 页面结构 |
 | `static/style.css` | 页面视觉和响应式样式 |
 | `static/script.js` | 上传、接口调用、渲染与 CSV 导出 |
 | `SI_PARSER_API.md` | SI 预览接口的详细 JSON 文档 |
+| `SO_PARSER_API.md` | SO 预览接口的详细 JSON 文档 |
 
-## 9. 后续变更原则
+## 10. 后续变更原则
 
 - SI 源表规则变化时，优先修改 `si_parser.py` 并为新样本增加解析验证。
+- SO 公式或日报布局变化时，优先修改 `so_parser.py` 并为新样本增加解析验证。
 - 修改 API 响应字段时，同步更新本文件、`SI_PARSER_API.md` 及前端渲染代码。
 - 不应将第三方模型密钥、业务敏感数据或上传文件内容持久化到代码仓库。
