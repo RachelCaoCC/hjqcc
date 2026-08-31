@@ -27,6 +27,7 @@
 - 支持 `.xlsx`、`.xls`、`.csv`；请求总文件大小限制为 50MB。
 - 用户可上传任意组合，后端只处理实际上传的数据源。
 - 缺失数据源的 KPI、明细字段和相关比率必须返回/显示为空值（前端显示 `—`），不得以 `0` 填充。
+- 当预算上传的是销售预测费用工作簿时，读取其中的 `费用预测`（兼容 `费用预测提报`）Sheet，将每条费用明细的 1–6 月金额合计作为预算，并按渠道 + 区域汇总。
 
 ## 4. 数据合并与展示规则
 
@@ -96,7 +97,17 @@ SO 文件使用工作簿的**最后一个日报 Sheet**。当前样本最后一�
 - 返回格式与 SI 对齐，额外包含每条记录及整体的 `dailyTotal`。
 - 解析实现集中于 `so_parser.py` 的 `parse_so_workbook(uploaded_file)`；详细接口见 [SO_PARSER_API.md](SO_PARSER_API.md)。
 
-## 7. HTTP 接口
+## 7. 销售预测与费用预测解析
+
+预测工作簿由 `forecast_parser.py` 的 `parse_forecast_workbook(uploaded_file)` 统一解析，输出 `sales` 与 `expenses` 两部分。
+
+- 销售预测提报：三层表头，1-6 月均取“本月预测”；跳过“小计”避免重复汇总，保留渠道、区域、产品、提报人和预测分类。
+- 费用预测：读取费用预测/费用预测提报 Sheet 的单行表头；费用包类型、费用科目分别映射为统一记录的 `productCategory`、`productModel`。
+- 两类结果均使用 `monthly`、`records`、`annualTotal` 的统一月度 JSON 格式。
+- `/api/analyse` 上传字段 `forecast` 时仅以销售预测汇总看板预测指标；费用预测通过 `/api/forecast-preview` 供前端费用模块展示。
+- 详细定义见 [FORECAST_PARSER_API.md](FORECAST_PARSER_API.md)。
+
+## 8. HTTP 接口
 
 ### `GET /`
 
@@ -142,7 +153,11 @@ SO 文件使用工作簿的**最后一个日报 Sheet**。当前样本最后一�
 
 接收单个字段 `file`，读取最后一个日报 Sheet 并返回 SO 月度与产品明细 JSON。完整定义见 [SO_PARSER_API.md](SO_PARSER_API.md)。
 
-## 8. 前端约定
+### `POST /api/forecast-preview`
+
+接收单个字段 `file`，同时返回销售预测提报与费用预测的月度和明细 JSON。完整定义见 [FORECAST_PARSER_API.md](FORECAST_PARSER_API.md)。
+
+## 9. 前端约定
 
 - 页面布局：上传工作台、四张 KPI 卡、经营洞察、区域达成表、CSV 导出。
 - 数据不存在时统一显示 `—`。
@@ -150,22 +165,25 @@ SO 文件使用工作簿的**最后一个日报 Sheet**。当前样本最后一�
 - 仅在存在明细时启用“导出 CSV”。
 - 页面不应保存上传文件；分析仅在当前请求的内存中完成。
 
-## 9. 文件职责
+## 10. 文件职责
 
 | 文件 | 职责 |
 | --- | --- |
 | `app.py` | Flask 路由、上传校验、常规聚合和错误处理 |
 | `si_parser.py` | SI 宽表的独立解析与容错 |
 | `so_parser.py` | SO 最后一个日报 Sheet 的公式复算与解析 |
+| `forecast_parser.py` | 销售预测提报与费用预测提报的解析 |
 | `templates/index.html` | 页面结构 |
 | `static/style.css` | 页面视觉和响应式样式 |
 | `static/script.js` | 上传、接口调用、渲染与 CSV 导出 |
 | `SI_PARSER_API.md` | SI 预览接口的详细 JSON 文档 |
 | `SO_PARSER_API.md` | SO 预览接口的详细 JSON 文档 |
+| `FORECAST_PARSER_API.md` | 销售预测与费用预测预览接口的 JSON 文档 |
 
-## 10. 后续变更原则
+## 11. 后续变更原则
 
 - SI 源表规则变化时，优先修改 `si_parser.py` 并为新样本增加解析验证。
 - SO 公式或日报布局变化时，优先修改 `so_parser.py` 并为新样本增加解析验证。
+- 预测工作簿表头或月份范围变化时，优先修改 `forecast_parser.py` 并为新样本增加解析验证。
 - 修改 API 响应字段时，同步更新本文件、`SI_PARSER_API.md` 及前端渲染代码。
 - 不应将第三方模型密钥、业务敏感数据或上传文件内容持久化到代码仓库。

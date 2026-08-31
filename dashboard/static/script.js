@@ -57,6 +57,21 @@ function updateDashboard(data) {
   document.getElementById('soRate').textContent = `预算达成 ${formatPercent(summary.soRate)}`;
   document.getElementById('sourceMeta').textContent = Object.values(data.sources).map((item) => `${item.sheet} · ${item.rows} 行`).join('  /  ');
   addInsightCards(data.insights); lastDetails = data.details; renderTable(lastDetails); showToast('经营分析已生成');
+  if (data.forecast) renderForecast(data.forecast);
+}
+
+function renderForecast(data) {
+  const sales = data.sales;
+  const expenses = data.expenses;
+  document.getElementById('forecastPanel').hidden = false;
+  document.getElementById('salesForecastTotal').textContent = formatNumber(sales.annualTotal);
+  document.getElementById('expenseForecastTotal').textContent = formatNumber(expenses.annualTotal);
+  const renderMonths = (targetId, months) => {
+    const target = document.getElementById(targetId); target.innerHTML = '';
+    months.forEach((month) => { const item = document.createElement('div'); item.className = 'mini-month'; item.innerHTML = `<span>${month.label}</span><strong>${formatNumber(month.total)}</strong>`; target.appendChild(item); });
+  };
+  renderMonths('salesForecastMonths', sales.monthly);
+  renderMonths('expenseForecastMonths', expenses.monthly);
 }
 
 async function analyse() {

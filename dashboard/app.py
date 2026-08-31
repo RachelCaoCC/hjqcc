@@ -1,6 +1,8 @@
 """月度经营业绩达成看板：Excel 上传、汇总分析与 JSON API。"""
 from __future__ import annotations
 
+import math
+import re
 from io import BytesIO
 
 import pandas as pd
@@ -8,6 +10,8 @@ from flask import Flask, jsonify, render_template, request
 
 from si_parser import parse_si_workbook
 from so_parser import parse_so_workbook
+from forecast_parser import parse_forecast_workbook
+from production_parser import parse_production_workbook
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
@@ -25,12 +29,32 @@ def api_error(message: str, status: int = 400):
     return jsonify({"status": "error", "message": message}), status
 
 
+def json_safe(value):
+    """递归清理 Pandas/NumPy 产生的 NaN、Infinity，确保响应可被浏览器 JSON.parse。"""
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(item) for item in value]
+    if isinstance(value, (float, int)):
+        return None if isinstance(value, float) and (math.isnan(value) or math.isinf(value)) else value
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if hasattr(value, "item"):
+        return json_safe(value.item())
+    return value
+
+
 def allowed_file(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
-def read_dataframe(uploaded_file) -> tuple[pd.DataFrame, dict]:
-    """读取上传文件，Excel 自动选择非空数据最多的 Sheet。"""
+def read_dataframe(uploaded_file, metric: str | None = None, source: str | None = None) -> tuple[pd.DataFrame, dict]:
+    """读取上传文件；指定指标时遍历 Sheet/前几行表头，避免误选汇总 Sheet。"""
     raw = uploaded_file.read()
     uploaded_file.seek(0)
     suffix = uploaded_file.filename.rsplit(".", 1)[-1].lower()
@@ -39,21 +63,48 @@ def read_dataframe(uploaded_file) -> tuple[pd.DataFrame, dict]:
         return frame, {"sheets": 1, "sheet": "CSV"}
 
     workbook = pd.ExcelFile(BytesIO(raw))
-    candidates = []
-    for sheet_name in workbook.sheet_names:
-        sheet = pd.read_excel(workbook, sheet_name=sheet_name)
-        candidates.append((sheet_name, sheet))
-    if not candidates:
+    if not workbook.sheet_names:
         raise ValueError("Excel 中没有可读取的工作表")
+    if metric:
+        # 预算/预测等文件常在前两行放置合并标题，逐行探测真实表头。
+        for sheet_name in workbook.sheet_names:
+            for header_row in range(min(5, len(pd.read_excel(workbook, sheet_name=sheet_name, header=None, nrows=5)))):
+                candidate = pd.read_excel(workbook, sheet_name=sheet_name, header=header_row)
+                canonical_names = {canonical_column(column) for column in candidate.columns}
+                if metric in canonical_names:
+                    return candidate, {"sheets": len(workbook.sheet_names), "sheet": str(sheet_name), "headerRow": header_row + 1}
+        if metric == "预算" and source == "budget":
+            # 目标类工作簿可能没有“预算”字段，而是按 1月…12月分列。
+            for sheet_name in workbook.sheet_names:
+                if not any(keyword in str(sheet_name) for keyword in ("目标", "预算", "费用预测")):
+                    continue
+                candidate = pd.read_excel(workbook, sheet_name=sheet_name, header=0)
+                month_columns = [column for column in candidate.columns if re.search(r"^(?:26年)?(?:1[0-2]|[1-9])月$", str(column).strip())]
+                if not month_columns:
+                    continue
+                rename = {column: canonical_column(column) for column in candidate.columns}
+                channel_column = next((column for column, name in rename.items() if name == "渠道"), None)
+                region_column = next((column for column, name in rename.items() if name == "区域"), None)
+                if channel_column is None or region_column is None:
+                    continue
+                budget = pd.DataFrame({
+                    "渠道": candidate[channel_column].fillna("未分类"),
+                    "区域": candidate[region_column].fillna("未分类"),
+                    "预算": candidate[month_columns].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1),
+                })
+                return budget, {"sheets": len(workbook.sheet_names), "sheet": str(sheet_name), "headerRow": 1, "derivedFromMonths": True}
+        raise ValueError(f"未识别到{metric}列，请确认工作簿中存在预算/目标字段")
+
+    candidates = [(sheet_name, pd.read_excel(workbook, sheet_name=sheet_name)) for sheet_name in workbook.sheet_names]
     selected_name, selected = max(candidates, key=lambda item: item[1].dropna(how="all").shape[0])
     return selected, {"sheets": len(candidates), "sheet": str(selected_name)}
 
 
 def canonical_column(name: object) -> str | None:
     value = str(name).strip().lower().replace("_", " ")
-    if any(key in value for key in ("渠道", "channel")):
+    if any(key in value for key in ("渠道", "通路", "channel")):
         return "渠道"
-    if any(key in value for key in ("区域", "地区", "国家", "region", "country", "market")):
+    if any(key in value for key in ("区域", "大区", "地区", "国家", "region", "country", "market")):
         return "区域"
     if any(key in value for key in ("预算", "budget", "target", "目标")):
         return "预算"
@@ -118,6 +169,7 @@ def build_insight(title: str, record: dict | None, metric: str, rate_key: str) -
 
 def analyse(files: dict) -> dict:
     frames, source_meta = [], {}
+    forecast_payload = None
     for source, config in DATA_SOURCES.items():
         if source not in files:
             continue
@@ -137,8 +189,17 @@ def analyse(files: dict) -> dict:
             ])
             normalized = frame.groupby(["渠道", "区域"], as_index=False)["SO"].sum()
             metadata = {"sheets": 1, "sheet": parsed["sheet"], "rows": parsed["recordCount"], "year": parsed["year"]}
+        elif source == "forecast":
+            forecast_payload = parse_forecast_workbook(files[source])
+            parsed = forecast_payload["sales"]
+            frame = pd.DataFrame([
+                {"渠道": record["channel"], "区域": record["region"], "预测": record["annualTotal"]}
+                for record in parsed["records"]
+            ])
+            normalized = frame.groupby(["渠道", "区域"], as_index=False)["预测"].sum()
+            metadata = {"sheets": 2, "sheet": parsed["sheet"], "rows": parsed["recordCount"], "year": parsed["year"]}
         else:
-            frame, metadata = read_dataframe(files[source])
+            frame, metadata = read_dataframe(files[source], config["metric"], source=source)
             normalized = normalize_frame(frame, config["metric"])
         frames.append(normalized)
         source_meta[source] = {
@@ -179,7 +240,7 @@ def analyse(files: dict) -> dict:
 
     budget_records = [item for item in records if item["SI达成率"] is not None]
     so_records = [item for item in records if item["SO达成率"] is not None]
-    return {
+    result = {
         "status": "success",
         "sources": source_meta,
         "summary": {
@@ -196,11 +257,18 @@ def analyse(files: dict) -> dict:
         ],
         "details": records,
     }
+    if forecast_payload is not None:
+        result["forecast"] = forecast_payload
+    return result
 
 
 @app.get("/")
 def index():
     return render_template("index.html")
+
+@app.get("/predictboard")
+def predictboard():
+    return render_template("predictboard.html")
 
 
 @app.get("/api/health")
@@ -217,7 +285,7 @@ def analyse_uploads():
     if invalid:
         return api_error("仅支持 .xlsx、.xls、.csv 文件：" + "、".join(invalid))
     try:
-        return jsonify(analyse(files))
+        return jsonify(json_safe(analyse(files)))
     except ValueError as error:
         return api_error(str(error))
     except Exception:
@@ -234,7 +302,7 @@ def si_preview():
     if not allowed_file(uploaded_file.filename):
         return api_error("仅支持 .xlsx、.xls、.csv 文件")
     try:
-        return jsonify({"status": "success", "data": parse_si_workbook(uploaded_file)})
+        return jsonify(json_safe({"status": "success", "data": parse_si_workbook(uploaded_file)}))
     except ValueError as error:
         return api_error(str(error))
     except Exception:
@@ -251,12 +319,44 @@ def so_preview():
     if not allowed_file(uploaded_file.filename):
         return api_error("仅支持 .xlsx、.xls、.csv 文件")
     try:
-        return jsonify({"status": "success", "data": parse_so_workbook(uploaded_file)})
+        return jsonify(json_safe({"status": "success", "data": parse_so_workbook(uploaded_file)}))
     except ValueError as error:
         return api_error(str(error))
     except Exception:
         app.logger.exception("解析 SO 文件失败")
         return api_error("SO 文件解析失败，请检查最后一个日报 Sheet 的公式与表头结构", 500)
+
+
+@app.post("/api/forecast-preview")
+def forecast_preview():
+    """返回同一工作簿中的销售预测与费用预测 JSON。"""
+    uploaded_file = request.files.get("file")
+    if not uploaded_file or not uploaded_file.filename:
+        return api_error("请在 file 字段上传预测工作簿")
+    if not allowed_file(uploaded_file.filename):
+        return api_error("仅支持 .xlsx、.xls、.csv 文件")
+    try:
+        return jsonify(json_safe({"status": "success", "data": parse_forecast_workbook(uploaded_file)}))
+    except ValueError as error:
+        return api_error(str(error))
+    except Exception:
+        app.logger.exception("解析预测工作簿失败")
+        return api_error("预测工作簿解析失败，请检查销售预测提报和费用预测提报 Sheet", 500)
+
+@app.post("/api/production-preview")
+def production_preview():
+    uploaded_file = request.files.get("file")
+    if not uploaded_file or not uploaded_file.filename:
+        return api_error("请上传销售预测、库存信息与排产数量工作簿")
+    if not allowed_file(uploaded_file.filename):
+        return api_error("仅支持 .xlsx、.xls、.csv 文件")
+    try:
+        return jsonify(json_safe({"status": "success", "data": parse_production_workbook(uploaded_file)}))
+    except ValueError as error:
+        return api_error(str(error))
+    except Exception:
+        app.logger.exception("解析排产工作簿失败")
+        return api_error("排产工作簿解析失败，请检查月份与产品列", 500)
 
 
 @app.errorhandler(413)
